@@ -1,0 +1,6 @@
+# Synthetic test identity typed into the app during the scenario.
+# ConsentProof looks for these exact values, raw, encoded or hashed, in every request.
+name: Asha Verma
+email: asha.verma.test@example.com
+phone: "+91 98765 43210"
+upi_id: asha.test@okaxis

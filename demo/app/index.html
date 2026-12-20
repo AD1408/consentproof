@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bazaarly (ConsentProof demo app)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="logo">Bazaarly</div>
+  <div class="build" id="build-label"></div>
+  <button id="open-privacy" class="link">Privacy settings</button>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Fresh finds, delivered across India</h1>
+    <p>A fictional shop used to demonstrate ConsentProof. It sends traffic to stand-in SDK endpoints only.</p>
+  </section>
+
+  <section class="grid" id="products"></section>
+
+  <section class="panel" id="signup-panel">
+    <h2>Create your account</h2>
+    <form id="signup-form" autocomplete="off">
+      <label>Full name <input id="name" required></label>
+      <label>Email <input id="email" type="email" required></label>
+      <label>Mobile <input id="phone" required></label>
+      <button id="signup-submit" type="submit">Sign up</button>
+    </form>
+    <p class="ok hidden" id="signup-ok">Welcome aboard.</p>
+  </section>
+
+  <section class="panel" id="cart-panel">
+    <h2>Cart <span id="cart-count">0</span></h2>
+    <label>UPI ID <input id="upi" placeholder="name@bank"></label>
+    <button id="checkout">Pay with UPI</button>
+    <p class="ok hidden" id="paid">Payment started.</p>
+  </section>
+</main>
+
+<div class="banner" id="consent-banner" role="dialog" aria-label="Consent">
+  <h3>Your data, your choice</h3>
+  <p>Bazaarly Retail Pvt Ltd (fictional) uses your data for the purposes below. Essential processing for your
+     account, orders and payments always happens. You can withdraw consent at any time in Privacy settings.</p>
+  <div class="choices hidden" id="consent-choices">
+    <label><input type="checkbox" id="purpose-analytics"> <strong>Product analytics and crash reports</strong>:
+      device identifier, shared with Google Analytics for Firebase and Sentry</label>
+    <label><input type="checkbox" id="purpose-marketing"> <strong>Personalised ads and attribution</strong>:
+      advertising ID, device identifier, hashed email and phone, shared with AppsFlyer and Meta</label>
+  </div>
+  <div class="actions">
+    <button id="consent-reject" class="ghost">Reject all</button>
+    <button id="consent-customize" class="ghost">Choose</button>
+    <button id="consent-save" class="hidden">Save choices</button>
+    <button id="consent-accept">Accept all</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="privacy-modal" role="dialog" aria-label="Privacy settings">
+  <div class="sheet">
+    <h3>Privacy settings</h3>
+    <p id="privacy-state"></p>
+    <button id="withdraw-all" class="danger">Withdraw all consent</button>
+    <button id="privacy-close" class="ghost">Close</button>
+  </div>
+</div>
+
+<script src="/sdks.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

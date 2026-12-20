@@ -1,0 +1,28 @@
+# Consent notice for the Bazaarly demo app, as the app team declared it.
+# Bazaarly Retail Pvt Ltd is fictional.
+fiduciary: Bazaarly Retail Pvt Ltd (fictional)
+app: Bazaarly
+first_party_domains: [bazaarly.example]
+
+# How long SDKs may keep sending after a withdrawal before it counts as a violation.
+withdrawal_grace_seconds: 1
+
+purposes:
+  - id: essential
+    title: Account, orders and payments
+    # DPDP s.7(a): data the user voluntarily provides for a specified purpose.
+    legal_basis: legitimate_use
+    data: [email, phone, name, upi_id]
+    recipients: [razorpay]
+
+  - id: analytics
+    title: Product analytics and crash reports
+    legal_basis: consent
+    data: [device_id]
+    recipients: [firebase_analytics, sentry]
+
+  - id: marketing
+    title: Personalised ads and attribution
+    legal_basis: consent
+    data: [advertising_id, device_id, email, phone]
+    recipients: [appsflyer, meta_sdk]

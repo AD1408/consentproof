@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConsentProof report · {{ r.app }}</title>
+<style>
+  :root {
+    --ink: #101828; --muted: #475467; --faint: #667085; --line: #e4e7ec; --bg: #f8f9fb;
+    --card: #ffffff; --accent: #1d4ed8; --ok: #2f9e44;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; gap: 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .brand { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  h1 { font-size: 28px; margin: 4px 0 6px; }
+  h2 { font-size: 18px; margin: 0 0 14px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .grade { display: flex; align-items: center; gap: 16px; background: var(--card); border: 1px solid var(--line);
+           border-radius: 14px; padding: 14px 20px; }
+  .grade .letter { font-size: 44px; font-weight: 800; width: 64px; height: 64px; border-radius: 12px; display: grid;
+                   place-items: center; color: #fff; }
+  .g-A { background: #2f9e44; } .g-B { background: #66a80f; } .g-C { background: #b7791f; }
+  .g-D { background: #e8590c; } .g-F { background: #b42318; }
+  .grade .score { font-size: 22px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 24px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .stat .n { font-size: 24px; font-weight: 700; }
+  .stat .l { color: var(--faint); font-size: 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-top: 20px; }
+  .lead { font-size: 16px; margin: 0 0 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .sw { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line); }
+  .finding { border: 1px solid var(--line); border-left-width: 5px; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .finding h3 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #fff;
+          padding: 2px 8px; border-radius: 999px; }
+  .rule { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--faint); }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; margin: 10px 0; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--faint); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--faint); font-weight: 600; background: #fafbfc; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #f2f4f7; margin: 1px 2px 1px 0; font-size: 12px; }
+  .tag.bad { background: #fee4e2; color: #b42318; font-weight: 600; }
+  .tag.ok { background: #e7f6ec; color: #2b8a3e; }
+  .fix { background: #f5f8ff; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  .ok-banner { background: #e7f6ec; color: #2b8a3e; padding: 14px 16px; border-radius: 10px; font-weight: 600; }
+  .warn { background: #fff4e0; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+  footer { color: var(--faint); font-size: 12px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="brand">ConsentProof · DPDP consent check</div>
+      <h1>{{ r.app }}</h1>
+      <div class="meta">{{ r.fiduciary }} · session <span class="mono">{{ r.session_id }}</span> ·
+        captured via {{ r.source }} · {{ r.started | clock }} · {{ "%.1f" | format(r.ended - r.started) }}s
+        {% if r.child_user %} · <strong>child user</strong>{% endif %}</div>
+    </div>
+    <div class="grade">
+      <div class="letter g-{{ r.grade }}">{{ r.grade }}</div>
+      <div><div class="score">{{ r.score }}/100</div><div class="meta">Consent integrity score</div></div>
+    </div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="n" style="color:{{ sev_color.critical }}">{{ r.counts.critical }}</div><div class="l">Critical findings</div></div>
+    <div class="stat"><div class="n" style="color:{{ sev_color.high }}">{{ r.counts.high }}</div><div class="l">High findings</div></div>
+    <div class="stat"><div class="n" style="color:{{ sev_color.medium }}">{{ r.counts.medium + r.counts.low }}</div><div class="l">Medium and low findings</div></div>
+    <div class="stat"><div class="n">{{ third_party }}</div><div class="l">Third-party requests of {{ total_requests }}</div></div>
+    <div class="stat"><div class="n">{{ violating }}</div><div class="l">Requests breaking consent</div></div>
+  </div>
+
+  <section>
+    <h2>Timeline</h2>
+    <p class="lead">
+      {% if r.findings %}
+        {{ violating }} of {{ third_party }} third-party requests broke the consent the user gave.
+        Red dots are violations; hover a dot to see the data it carried.
+      {% else %}
+        Every third-party request matched the consent the user gave.
+      {% endif %}
+    </p>
+    {{ timeline | safe }}
+    <div class="legend">
+      <span><span class="dot" style="background:{{ sev_color.critical }}"></span>Critical</span>
+      <span><span class="dot" style="background:{{ sev_color.high }}"></span>High</span>
+      <span><span class="dot" style="background:{{ sev_color.medium }}"></span>Medium</span>
+      <span><span class="dot" style="background:#2f9e44"></span>Personal data, consented</span>
+      <span><span class="dot" style="background:#adb5bd"></span>No personal data seen</span>
+      <span><span class="sw" style="background:#fff4e0"></span>No consent yet</span>
+      <span><span class="sw" style="background:#e8f1ff"></span>Partial consent</span>
+      <span><span class="sw" style="background:#e7f6ec"></span>Full consent</span>
+      <span><span class="sw" style="background:#eef0f3"></span>Withdrawn</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Findings</h2>
+    {% if not r.findings %}
+      <div class="ok-banner">No consent violations found in this session.</div>
+    {% endif %}
+    {% for f in r.findings %}
+    <div class="finding" style="border-left-color: {{ sev_color[f.severity] }}">
+      <h3>
+        <span class="pill" style="background: {{ sev_color[f.severity] }}">{{ f.severity }}</span>
+        {{ f.title }}
+        <span class="rule">{{ f.rule }}</span>
+      </h3>
+      <div class="kv">
+        <div>Recipient</div><div><strong>{{ f.recipient_name }}</strong> <span class="meta">({{ f.recipient_category }})</span></div>
+        <div>Data</div><div>{{ f.data_label }}</div>
+        <div>Requests</div><div>{{ f.count }} · first at {{ rel(f.first_ts) }}, last at {{ rel(f.last_ts) }}</div>
+        <div>DPDP Act</div><div>{{ f.dpdp }}</div>
+      </div>
+      {% if f.evidence %}
+      <table>
+        <tr><th>Time</th><th>Request</th><th>Data</th><th>Field</th><th>Form</th><th>Value (redacted)</th><th>Consent state</th></tr>
+        {% for e in f.evidence %}
+        <tr>
+          <td>{{ rel(e.ts) }}</td>
+          <td class="mono">{{ e.method }} {{ e.url | short_url }}</td>
+          <td>{{ e.data }}</td>
+          <td class="mono">{{ e.field or "—" }}</td>
+          <td>{{ e.encoding or "—" }}</td>
+          <td class="mono">{{ e.sample or "—" }}</td>
+          <td>{% for p, s in e.consent_state.items() %}<span class="tag">{{ p }}: {{ s }}</span>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% endif %}
+      <div class="fix"><strong>Fix:</strong> {{ f.fix }}{% if f.sdk_tip %}<br><strong>{{ f.recipient_name }}:</strong> {{ f.sdk_tip }}{% endif %}</div>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section>
+    <h2>Notice coverage</h2>
+    <p class="meta">What each recipient received, against what the consent notice declares for it.</p>
+    <table>
+      <tr><th>Recipient</th><th>In notice</th><th>Purposes</th><th>Declared data</th><th>Data observed</th><th>Requests</th></tr>
+      {% for c in r.coverage %}
+      <tr>
+        <td><strong>{{ c.recipient_name }}</strong></td>
+        <td>{% if c.declared %}<span class="tag ok">Yes</span>{% else %}<span class="tag bad">No</span>{% endif %}</td>
+        <td>{% for p in c.purposes %}<span class="tag">{{ p }}</span>{% else %}—{% endfor %}</td>
+        <td>{% for d in c.declared_data %}<span class="tag">{{ d }}</span>{% else %}—{% endfor %}</td>
+        <td>{% for d in c.observed %}<span class="tag {{ 'bad' if d in c.undeclared_data else 'ok' }}">{{ d }}</span>{% else %}—{% endfor %}</td>
+        <td>{{ c.requests }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  {% if r.notice_warnings %}
+  <section>
+    <h2>Notice warnings</h2>
+    {% for w in r.notice_warnings %}<div class="warn">{{ w }}</div>{% endfor %}
+  </section>
+  {% endif %}
+
+  <section>
+    <details>
+      <summary>All {{ total_requests }} captured requests</summary>
+      <table style="margin-top:12px">
+        <tr><th>Time</th><th>Recipient</th><th>Request</th><th>Personal data</th><th>Status</th></tr>
+        {% for v in r.requests %}
+        <tr>
+          <td>{{ rel(v.ts) }}</td>
+          <td>{{ v.recipient_name }}</td>
+          <td class="mono">{{ v.method }} {{ v.url | short_url }}</td>
+          <td>{% for d in v.data %}<span class="tag">{{ d.category }}{% if d.encoding not in ('raw','pattern','key') %} ({{ d.encoding }}){% endif %}</span>{% else %}—{% endfor %}</td>
+          <td>{% if v.status == 'violation' %}<span class="tag bad">{{ v.rules | join(', ') }}</span>{% elif v.status == 'allowed' %}<span class="tag ok">consented</span>{% else %}{{ v.status | replace('_', ' ') }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+  </section>
+
+  <footer>
+    Generated by ConsentProof. Section references to the Digital Personal Data Protection Act, 2023 are indicative and
+    are not legal advice. A clean report covers only the journey that was tested; untested screens and server-side
+    sharing are not checked.
+  </footer>
+</div>
+</body>
+</html>

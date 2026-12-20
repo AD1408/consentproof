@@ -1,0 +1,150 @@
+# Third-party SDK and tracker signatures.
+# A request matches when its host equals a domain or is a subdomain of it.
+# category: analytics | advertising | attribution | engagement | crash |
+#           session_replay | push | payments | support
+# Add your own vendors in the consent notice under `custom_recipients`.
+
+sdks:
+  - id: firebase_analytics
+    name: Google Analytics for Firebase
+    vendor: Google
+    category: analytics
+    domains: [app-measurement.com, firebaselogging-pa.googleapis.com, firebaseinstallations.googleapis.com]
+
+  - id: google_analytics
+    name: Google Analytics
+    vendor: Google
+    category: analytics
+    domains: [google-analytics.com, analytics.google.com]
+
+  - id: google_ads
+    name: Google Ads / DoubleClick
+    vendor: Google
+    category: advertising
+    domains: [doubleclick.net, googleadservices.com, googlesyndication.com, googletagservices.com]
+
+  - id: crashlytics
+    name: Firebase Crashlytics
+    vendor: Google
+    category: crash
+    domains: [crashlytics.com, crashlyticsreports-pa.googleapis.com]
+
+  - id: meta_sdk
+    name: Meta (Facebook) SDK / Pixel
+    vendor: Meta
+    category: advertising
+    domains: [graph.facebook.com, connect.facebook.net, an.facebook.com]
+
+  - id: appsflyer
+    name: AppsFlyer
+    vendor: AppsFlyer
+    category: attribution
+    domains: [appsflyer.com, appsflyersdk.com]
+
+  - id: adjust
+    name: Adjust
+    vendor: Adjust
+    category: attribution
+    domains: [adjust.com, adj.st]
+
+  - id: branch
+    name: Branch
+    vendor: Branch Metrics
+    category: attribution
+    domains: [branch.io, app.link]
+
+  - id: singular
+    name: Singular
+    vendor: Singular
+    category: attribution
+    domains: [singular.net]
+
+  - id: clevertap
+    name: CleverTap
+    vendor: CleverTap
+    category: engagement
+    domains: [clevertap-prod.com, wzrkt.com, clevertap.com]
+
+  - id: moengage
+    name: MoEngage
+    vendor: MoEngage
+    category: engagement
+    domains: [moengage.com]
+
+  - id: webengage
+    name: WebEngage
+    vendor: WebEngage
+    category: engagement
+    domains: [webengage.com]
+
+  - id: mixpanel
+    name: Mixpanel
+    vendor: Mixpanel
+    category: analytics
+    domains: [mixpanel.com]
+
+  - id: amplitude
+    name: Amplitude
+    vendor: Amplitude
+    category: analytics
+    domains: [amplitude.com]
+
+  - id: segment
+    name: Segment
+    vendor: Twilio
+    category: analytics
+    domains: [segment.io, segment.com]
+
+  - id: sentry
+    name: Sentry
+    vendor: Sentry
+    category: crash
+    domains: [sentry.io]
+
+  - id: bugsnag
+    name: Bugsnag
+    vendor: SmartBear
+    category: crash
+    domains: [bugsnag.com]
+
+  - id: onesignal
+    name: OneSignal
+    vendor: OneSignal
+    category: push
+    domains: [onesignal.com]
+
+  - id: hotjar
+    name: Hotjar
+    vendor: Hotjar
+    category: session_replay
+    domains: [hotjar.com, hotjar.io]
+
+  - id: ms_clarity
+    name: Microsoft Clarity
+    vendor: Microsoft
+    category: session_replay
+    domains: [clarity.ms]
+
+  - id: tiktok
+    name: TikTok Pixel / Events API
+    vendor: TikTok
+    category: advertising
+    domains: [analytics.tiktok.com, business-api.tiktok.com]
+
+  - id: inmobi
+    name: InMobi
+    vendor: InMobi
+    category: advertising
+    domains: [inmobi.com]
+
+  - id: razorpay
+    name: Razorpay
+    vendor: Razorpay
+    category: payments
+    domains: [razorpay.com]
+
+  - id: freshchat
+    name: Freshchat
+    vendor: Freshworks
+    category: support
+    domains: [freshchat.com]

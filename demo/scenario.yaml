@@ -1,0 +1,43 @@
+name: Bazaarly signup, purchase and withdrawal
+start_url: https://bazaarly.example/
+identity: identity.yaml
+child_user: false
+
+# Serve the demo app locally and answer all third-party calls on the machine.
+serve:
+  https://bazaarly.example: app
+stub_third_parties: true
+
+steps:
+  - wait: 1200
+
+  # The user grants analytics and refuses ads.
+  - click: "#consent-customize"
+  - check: "#purpose-analytics"
+  - uncheck: "#purpose-marketing"
+  - consent: {analytics: true, marketing: false}
+  - click: "#consent-save"
+  - wait: 600
+
+  - note: Sign up
+  - fill: {selector: "#name", value: "{identity.name}"}
+  - fill: {selector: "#email", value: "{identity.email}"}
+  - fill: {selector: "#phone", value: "{identity.phone}"}
+  - click: "#signup-submit"
+  - wait: 800
+
+  - note: Checkout
+  - click: ".add-to-cart >> nth=0"
+  - fill: {selector: "#upi", value: "{identity.upi_id}"}
+  - click: "#checkout"
+  - wait: 800
+
+  # The user withdraws all consent, then keeps browsing.
+  - click: "#open-privacy"
+  - withdraw: all
+  - click: "#withdraw-all"
+  - wait: 1500
+  - note: Browses after withdrawal
+  - click: ".product >> nth=1"
+  - click: ".product >> nth=2"
+  - wait: 800
