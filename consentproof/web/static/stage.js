@@ -3,6 +3,7 @@
 // the replay of an uploaded session.
 
 import { CAT_COLOR, CAT_LABEL, SEV_COLOR, SEV_RANK, el, esc, shortName, shortUrl, tween } from "./util.js";
+import { typeInto } from "./fx.js";
 
 const W = 480, H = 440;
 const APP = { x: 58, y: H / 2 };
@@ -21,7 +22,7 @@ const TEMPLATE = `
 <div class="stage">
   <div class="phone-col">
     <div class="phone"><div class="screen">
-      <div class="placeholder">The app appears here when the simulation starts.</div>
+      <div class="placeholder idle"><div class="ph-spin"></div><span class="ph-text">The app appears here when the simulation starts.</span></div>
       <img class="a" alt="Live view of the app under test" style="opacity:0"><img class="b" alt="" style="opacity:0">
     </div></div>
     <div class="phone-caption">Live view of the app under test</div>
@@ -34,7 +35,7 @@ const TEMPLATE = `
       <div class="netmap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Requests flowing from the app to each recipient">
         <defs>
           <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-          <linearGradient id="brandStroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset=".6" stop-color="#ff3d7f"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+          <linearGradient id="brandStroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset=".6" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472d0"/></linearGradient>
         </defs>
         <g class="edges"></g>
         <g class="app-node" transform="translate(${APP.x} ${APP.y})">
@@ -131,7 +132,9 @@ export class Stage {
     this.ui.progress.innerHTML = this.steps.map(s => `<span title="${esc(s.title)}" data-i="${s.index}"></span>`).join("");
     this.ui.imgs.forEach(i => { i.style.opacity = 0; i.removeAttribute("src"); });
     this.ui.placeholder.style.display = "";
-    this.ui.placeholder.textContent = "Starting the app…";
+    this.ui.placeholder.classList.toggle("idle", !(info.steps || []).length);
+    this.ui.placeholder.querySelector(".ph-text").textContent = (info.steps || []).length
+      ? "Launching Chromium and opening the app…" : "The app appears here when the simulation starts.";
     this.setScore(info.score ?? 100, info.grade ?? "A", true);
     this.renderConsent(info.consent || {}, info.consent_purposes || [], info.phase || "");
     this.addNode("first_party", `${info.app || "App"} servers`, "first_party", true, true);
@@ -142,11 +145,14 @@ export class Stage {
 
   setStatus(kind, text) {
     this.ui.live.className = `live ${kind === "running" ? "" : kind}`;
+    this.ui.stage.classList.toggle("running", kind === "running");
+    this.root.querySelector(".now").classList.toggle("busy", kind === "running");
     this.ui.status.textContent = text;
   }
 
   setNow(title, say, stepno) {
-    this.ui.body.innerHTML = `<h2 class="title swap">${esc(title)}</h2><p class="say swap">${esc(say || "")}</p>`;
+    this.ui.body.innerHTML = `<h2 class="title swap"></h2><p class="say swap">${esc(say || "")}</p>`;
+    typeInto(this.ui.body.querySelector("h2"), title);
     this.ui.stepno.textContent = stepno || "";
   }
 
@@ -310,6 +316,9 @@ export class Stage {
     const bad = v.status === "violation";
     const color = bad ? (SEV_COLOR[v.worst] || SEV_COLOR.critical) : v.status === "allowed" ? "#2ee6a6" : "#6b7a99";
     this.sendPacket(node, color, () => {
+      if (bad && v.worst === "critical") {
+        this.ui.stage.classList.remove("alarm"); void this.ui.stage.offsetWidth; this.ui.stage.classList.add("alarm");
+      }
       if (bad) node.bad++; else node.ok++;
       node.okEl.textContent = node.ok ? `✓ ${node.ok}` : "";
       node.badEl.textContent = node.bad ? `✕ ${node.bad}` : "";
@@ -396,7 +405,13 @@ export class Stage {
     const color = { A: "#19b67f", B: "#7cc23a", C: "#d9a520", D: "#f07b2a", F: "#e5384f" }[grade] || "#19b67f";
     this.ui.bar.style.stroke = color;
     this.ui.bar.style.strokeDashoffset = String(CIRC * (1 - score / 100));
+    const changed = this.ui.grade.textContent !== grade;
     this.ui.grade.className = `grade-pill g-${grade}`;
+    if (changed && !instant) { void this.ui.grade.offsetWidth; this.ui.grade.classList.add("pop"); }
+    if (score < from && !instant) {
+      const g = this.root.querySelector(".gauge");
+      g.classList.remove("hit"); void g.offsetWidth; g.classList.add("hit");
+    }
     this.ui.grade.textContent = grade;
     if (instant) this.ui.score.textContent = String(score);
     else tween(from, score, 900, (x) => (this.ui.score.textContent = String(Math.round(x))));

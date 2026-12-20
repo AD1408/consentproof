@@ -3,6 +3,7 @@
 import { Stage } from "./stage.js";
 import { renderResults } from "./results.js";
 import { PENALTY, api, esc, gradeFor, toast } from "./util.js";
+import { confetti, countUp, moveNavIndicator, ripples, scrollProgress, spotlight, startLoader } from "./fx.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -20,6 +21,7 @@ function route() {
   const view = ["simulate", "analyze"].includes(hash) ? hash : "home";
   $$(".view").forEach(v => v.classList.toggle("active", v.id === `view-${view}`));
   $$("[data-nav]").forEach(a => a.classList.toggle("active", a.dataset.nav === view));
+  requestAnimationFrame(moveNavIndicator);
   if (view === "home" && hash === "how") $("#how")?.scrollIntoView();
   else window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   if (view === "simulate") Sim.ensure();
@@ -31,7 +33,10 @@ window.addEventListener("hashchange", route);
 
 function revealAll() {
   const io = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    for (const e of entries) if (e.isIntersecting) {
+      e.target.classList.add("in"); io.unobserve(e.target);
+      e.target.querySelectorAll("[data-count]").forEach(countUp);
+    }
   }, { threshold: 0.12 });
   $$(".reveal:not(.in)").forEach(n => io.observe(n));
 }
@@ -47,8 +52,8 @@ function renderRules(rules) {
     "CP-007": "Tracking or ad profiling of a child.",
     "CP-008": "An SDK contacted without consent, even with no data.",
   };
-  $("#rules-grid").innerHTML = Object.entries(rules).map(([id, r]) => `
-    <div class="rule-card reveal sev-${r.severity}"><code>${id} · ${r.severity}</code>
+  $("#rules-grid").innerHTML = Object.entries(rules).map(([id, r], i) => `
+    <div class="rule-card reveal sev-${r.severity}" style="--rd:${(i % 4) * 0.08}s"><code>${id} · ${r.severity}</code>
       <h4>${esc(r.title)}</h4><p>${esc(short[id] || "")}</p>
       <p style="margin-top:8px;color:#6b7896;font-size:12px">${esc(r.dpdp.split(":")[0])}</p></div>`).join("");
   revealAll();
@@ -92,6 +97,7 @@ const Sim = {
     const btn = $("#start-btn");
     btn.disabled = on;
     btn.querySelector("span").textContent = on ? "Running…" : "Run again";
+    btn.classList.toggle("pulse-cta", !on && !Object.keys(this.reports).length);
     $$("#build-seg button, #pace-seg button").forEach(b => (b.disabled = on));
   },
 
@@ -158,6 +164,7 @@ const Sim = {
       compare,
       actions: [{ label: `Run the ${other} build`, primary: true, onClick: () => { window.scrollTo({ top: 0, behavior: "smooth" }); this.start(other); } }],
     });
+    if (report.grade === "A") setTimeout(() => confetti(), 400);
     setTimeout(() => node.scrollIntoView({ behavior: "smooth", block: "start" }), 900);
   },
 };
@@ -204,7 +211,7 @@ async function analyzeUpload() {
     return;
   }
   const btn = $("#analyze-btn");
-  btn.disabled = true; btn.textContent = "Analysing…";
+  btn.disabled = true; btn.classList.add("loading"); btn.textContent = "Analysing…";
   try {
     const { report } = await api("/api/analyze", { method: "POST", body: {
       session: Up.files.session, notice: Up.files.notice, identity: Up.files.identity,
@@ -219,7 +226,7 @@ async function analyzeUpload() {
   } catch (e) {
     err.innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
   } finally {
-    btn.disabled = false; btn.textContent = "Analyze session";
+    btn.disabled = false; btn.classList.remove("loading"); btn.textContent = "Analyze session";
   }
 }
 
@@ -299,6 +306,10 @@ function replay(r) {
 // ---------------------------------------------------------------- boot
 
 async function boot() {
+  const loader = startLoader();
+  spotlight();
+  ripples();
+  scrollProgress();
   Sim.bind();
   bindUploads();
   route();
@@ -313,6 +324,8 @@ async function boot() {
   } catch {
     toast("The ConsentProof server is not reachable. Start it with: consentproof serve", 8000);
   }
+  await loader.done();
+  moveNavIndicator();
 }
 
 boot();
