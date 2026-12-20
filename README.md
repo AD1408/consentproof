@@ -84,10 +84,10 @@ Run the bundled demo. It drives a fictional shop, Bazaarly, through signup, chec
 consent withdrawal in a buggy build and a fixed build, fully offline:
 
 ```bash
-consentproof demo -o out
+consentproof serve --port 8080 --open
 ```
 
-Open `out/report-buggy.html` (grade F, seven findings) and `out/report-fixed.html` (grade A).
+
 
 ## Using it on your own app
 
