@@ -25,14 +25,15 @@ from __future__ import annotations
 import mimetypes
 import os
 import re
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import yaml
 
-from .session import SessionWriter
+from .session import SessionWriter, clean_headers
 
 DEFAULT_CHROMIUM = "/opt/pw-browsers/chromium"
 
@@ -74,8 +75,55 @@ def _origin(url: str) -> str:
     return f"{p.scheme}://{p.netloc}"
 
 
+_SILENT = {"wait", "wait_for"}
+
+
+def _auto_title(action: str, arg: Any) -> str:
+    if action == "consent" and isinstance(arg, dict):
+        parts = [f"{'grants' if v else 'refuses'} {k}" for k, v in arg.items()]
+        return "User " + ", ".join(parts)
+    if action == "withdraw":
+        return "User withdraws consent"
+    if action == "fill" and isinstance(arg, dict):
+        return f"Type into {arg.get('selector', '')}"
+    if action == "note":
+        return str(arg)
+    if action == "goto":
+        return f"Open {arg}"
+    return f"{action.capitalize()} {arg}"
+
+
+def parse_steps(sc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalise scenario steps into {index, action, arg, title, say, visible}."""
+    out = []
+    for i, step in enumerate(sc.get("steps") or [], 1):
+        if not isinstance(step, dict):
+            raise ScenarioError(f"step {i}: each step must be a mapping")
+        extra = {k: step[k] for k in ("title", "say") if k in step}
+        actions = [k for k in step if k not in ("title", "say")]
+        if len(actions) != 1:
+            raise ScenarioError(f"step {i}: each step needs exactly one action (plus optional title and say)")
+        action = actions[0]
+        arg = step[action]
+        visible = "title" in extra or action not in _SILENT
+        out.append({
+            "index": i, "action": action, "arg": arg,
+            "title": extra.get("title") or _auto_title(action, arg),
+            "say": extra.get("say", ""), "visible": visible,
+        })
+    return out
+
+
 def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, headed: bool = False,
-                 settle_ms: int = 400, overrides: dict[str, Any] | None = None, log=print) -> Path:
+                 settle_ms: int = 400, overrides: dict[str, Any] | None = None, log=print,
+                 on_event: Callable[[dict[str, Any]], None] | None = None, pace_ms: int = 0,
+                 screenshots: bool = False, stop: threading.Event | None = None) -> Path:
+    """Run a scenario and record a session.
+
+    on_event receives live events (run_started, step_started, request, marker,
+    screenshot, step_done, run_finished) for streaming UIs. pace_ms adds a pause
+    after each visible step so people can follow along.
+    """
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:  # pragma: no cover
@@ -88,6 +136,8 @@ def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, 
     serve: dict[str, Path] = sc["serve"]
     stub = bool(sc.get("stub_third_parties", False))
     first_party_origins = set(serve) | {_origin(sc["start_url"])}
+    steps = parse_steps(sc)
+    viewport = sc.get("viewport") or {"width": 1280, "height": 800}
     meta = {
         "scenario": sc.get("name", Path(scenario_path).stem),
         "target": sc["start_url"],
@@ -95,6 +145,13 @@ def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, 
         "child_user": bool(sc.get("child_user", False)),
     }
     writer = SessionWriter(out_path, source="browser", meta=meta)
+    emit = on_event or (lambda e: None)
+    counter = {"n": 0}
+
+    def marker(event: str, purposes: Any = None, label: str = "") -> None:
+        ts = time.time()
+        writer.marker(event, purposes, label, ts=ts)
+        emit({"type": "marker", "ts": ts, "event": event, "purposes": purposes, "label": label})
 
     def handle(route, request) -> None:
         url = request.url
@@ -102,7 +159,12 @@ def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, 
             route.continue_()
             return
         body = request.post_data_buffer or b""
-        writer.request(request.method, url, dict(request.headers), body, ts=time.time())
+        ts = time.time()
+        headers = dict(request.headers)
+        writer.request(request.method, url, headers, body, ts=ts)
+        emit({"type": "request", "ts": ts, "index": counter["n"], "method": request.method, "url": url,
+              "headers": clean_headers(headers), "body": body.decode("utf-8", errors="replace")})
+        counter["n"] += 1
         origin = _origin(url)
         if origin in serve:
             rel = urlsplit(url).path.lstrip("/") or "index.html"
@@ -135,30 +197,72 @@ def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, 
         launch: dict[str, Any] = {"headless": not headed}
         if executable:
             launch["executable_path"] = executable
+        if stub:
+            # Offline mode: everything is answered locally, so nothing may reach the network,
+            # not even speculative preconnects the route handler cannot see.
+            launch["args"] = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"]
         browser = p.chromium.launch(**launch)
-        context = browser.new_context(service_workers="block")
+        context = browser.new_context(
+            service_workers="block", viewport=viewport,
+            device_scale_factor=2 if screenshots else 1,
+            is_mobile=bool(sc.get("mobile", False)), has_touch=bool(sc.get("mobile", False)),
+        )
         context.route("**/*", handle)
         page = context.new_page()
         page.on("console", lambda m: log(f"  [page] {m.text}") if m.type == "error" else None)
+
+        def shot(index: int, phase: str, tap: dict[str, float] | None = None) -> None:
+            if not screenshots:
+                return
+            import base64
+
+            img = page.screenshot(type="jpeg", quality=62)
+            emit({"type": "screenshot", "index": index, "phase": phase, "tap": tap,
+                  "image": "data:image/jpeg;base64," + base64.b64encode(img).decode()})
+
+        def tap_point(selector: str) -> dict[str, float] | None:
+            loc = page.locator(selector).first
+            try:
+                loc.scroll_into_view_if_needed(timeout=3000)
+                box = loc.bounding_box()
+            except Exception:
+                return None
+            if not box:
+                return None
+            return {"x": (box["x"] + box["width"] / 2) / viewport["width"],
+                    "y": (box["y"] + box["height"] / 2) / viewport["height"]}
+
+        emit({"type": "run_started", "scenario": meta["scenario"], "start_url": sc["start_url"],
+              "viewport": viewport, "identity": identity,
+              "steps": [{k: v for k, v in st.items() if k != "arg"} for st in steps]})
         log(f"Opening {sc['start_url']}")
-        writer.marker("note", label="App opened")
+        emit({"type": "step_started", "index": 0})
+        marker("note", label="App opened")
         page.goto(sc["start_url"], wait_until="load")
         page.wait_for_timeout(settle_ms)
+        shot(0, "after")
+        emit({"type": "step_done", "index": 0})
 
-        for i, step in enumerate(sc.get("steps") or [], 1):
-            if not isinstance(step, dict) or len(step) != 1:
-                raise ScenarioError(f"step {i}: each step must be a single `action: value` mapping")
-            action, arg = next(iter(step.items()))
+        for st in steps:
+            if stop is not None and stop.is_set():
+                log("Run stopped")
+                break
+            i, action, arg = st["index"], st["action"], st["arg"]
             arg = _fmt(arg, identity) if not isinstance(arg, dict) else {k: _fmt(v, identity) for k, v in arg.items()}
             log(f"  step {i}: {action} {arg if not isinstance(arg, dict) else ''}".rstrip())
+            emit({"type": "step_started", "index": i})
+            interactive = action in ("click", "check", "uncheck", "fill", "press")
+            if interactive and screenshots:
+                sel = arg["selector"] if isinstance(arg, dict) else str(arg)
+                shot(i, "before", tap_point(sel))
             if action == "note":
-                writer.marker("note", label=str(arg))
+                marker("note", label=str(arg))
             elif action == "consent":
                 if not isinstance(arg, dict):
                     raise ScenarioError(f"step {i}: consent takes a mapping of purpose: true/false")
-                writer.marker("consent", purposes={k: bool(v) for k, v in arg.items()})
+                marker("consent", purposes={k: bool(v) for k, v in arg.items()})
             elif action == "withdraw":
-                writer.marker("withdraw", purposes="all" if arg in (None, "all") else list(arg))
+                marker("withdraw", purposes="all" if arg in (None, "all") else list(arg))
             elif action == "wait":
                 page.wait_for_timeout(int(arg))
             elif action == "wait_for":
@@ -178,9 +282,15 @@ def run_scenario(scenario_path: str | os.PathLike, out_path: str | os.PathLike, 
                 page.wait_for_timeout(settle_ms)
             else:
                 raise ScenarioError(f"step {i}: unknown action `{action}`")
+            if interactive or action == "goto":
+                shot(i, "after")
+            emit({"type": "step_done", "index": i})
+            if st["visible"] and pace_ms:
+                page.wait_for_timeout(pace_ms)
 
         page.wait_for_timeout(settle_ms)
         context.close()
         browser.close()
     writer.close()
+    emit({"type": "run_finished"})
     return Path(out_path)

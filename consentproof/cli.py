@@ -6,6 +6,7 @@
     consentproof mark      out/session.jsonl consent --grant analytics --deny marketing
     consentproof sdks                                               list known SDK signatures
     consentproof demo                                               run the bundled demo end to end
+    consentproof serve                                              start the website with the live simulation
 """
 
 from __future__ import annotations
@@ -141,6 +142,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .web.server import serve
+
+    serve(host=args.host, port=args.port, open_browser=args.open, verbose=args.verbose)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="consentproof",
                                  description="Check an app's real network traffic against its DPDP consent notice.")
@@ -186,6 +194,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("sdks", help="list built-in SDK signatures")
     p.set_defaults(func=cmd_sdks)
+
+    p = sub.add_parser("serve", help="start the ConsentProof website with the live simulation")
+    p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to share on your network")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--open", action="store_true", help="open the website in your browser")
+    p.add_argument("--verbose", action="store_true", help="log every HTTP request")
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("demo", help="run the bundled Bazaarly demo (buggy and fixed builds)")
     p.add_argument("--out-dir", "-o", default="out")

@@ -3,41 +3,102 @@ start_url: https://bazaarly.example/
 identity: identity.yaml
 child_user: false
 
+# A phone-sized screen, like the app on a handset.
+viewport: {width: 390, height: 780}
+mobile: true
+
 # Serve the demo app locally and answer all third-party calls on the machine.
 serve:
   https://bazaarly.example: app
 stub_third_parties: true
 
+# Each step may carry a `title` and a `say` line. The website shows them while the step runs.
 steps:
   - wait: 1200
+    title: The app opens
+    say: >-
+      Bazaarly starts and shows its consent banner. The user has not chosen anything yet,
+      so no analytics or ad SDK should send personal data.
 
-  # The user grants analytics and refuses ads.
   - click: "#consent-customize"
+    title: User opens the consent choices
+    say: The user taps "Choose" to see each purpose separately instead of accepting everything.
+
   - check: "#purpose-analytics"
+    title: User ticks product analytics
+    say: Analytics and crash reports may now use a device identifier, as the notice describes.
+
   - uncheck: "#purpose-marketing"
+    title: User leaves ads unticked
+    say: >-
+      The user refuses personalised ads and attribution. From here on, AppsFlyer and Meta
+      must not receive any of this user's data.
+
   - consent: {analytics: true, marketing: false}
+    title: Consent recorded
+    say: ConsentProof notes the decision at this exact moment, so every later request can be judged against it.
+
   - click: "#consent-save"
+    title: User saves the choices
+    say: The banner closes. A correct app now starts analytics only.
+
   - wait: 600
 
   - note: Sign up
+    title: User starts signing up
+    say: The tester types a synthetic identity. ConsentProof watches for these exact values, raw or hashed.
+
   - fill: {selector: "#name", value: "{identity.name}"}
+    title: Types a name
   - fill: {selector: "#email", value: "{identity.email}"}
+    title: Types an email address
   - fill: {selector: "#phone", value: "{identity.phone}"}
+    title: Types a mobile number
+
   - click: "#signup-submit"
+    title: User submits the signup form
+    say: >-
+      The account is created on Bazaarly's own servers. Watch which SDKs also receive the email
+      and phone number, and in what form.
+
   - wait: 800
 
   - note: Checkout
+    title: User goes to checkout
+    say: Adding an item and paying is essential processing. Razorpay may receive the email, phone and UPI ID.
+
   - click: ".add-to-cart >> nth=0"
+    title: Adds masala chai to the cart
   - fill: {selector: "#upi", value: "{identity.upi_id}"}
+    title: Types a UPI ID
   - click: "#checkout"
+    title: User pays with UPI
+    say: Payment data goes to Razorpay. A crash reporter also fires; the notice allows it a device identifier only.
+
   - wait: 800
 
-  # The user withdraws all consent, then keeps browsing.
   - click: "#open-privacy"
+    title: User opens privacy settings
+    say: The user decides to take back their consent.
+
   - withdraw: all
+    title: Consent withdrawn
+    say: >-
+      From this moment, under DPDP section 6(6), the app and its SDKs must stop processing.
+      A one-second grace period covers requests already in flight.
+
   - click: "#withdraw-all"
+    title: User taps "Withdraw all consent"
+
   - wait: 1500
+
   - note: Browses after withdrawal
+    title: User keeps browsing
+    say: A correct app now sends nothing to analytics or ad SDKs. Any personal data sent from here is a violation.
+
   - click: ".product >> nth=1"
+    title: Looks at a cotton stole
   - click: ".product >> nth=2"
+    title: Looks at a brass diya set
+
   - wait: 800

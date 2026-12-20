@@ -32,6 +32,31 @@ and the DPDP section it touches.
 - **Notice as code.** The consent notice is a short YAML file, so the check runs in CI and
   fails the build when a release breaks consent.
 
+## The website
+
+The main way to use ConsentProof is its website, served locally:
+
+```bash
+consentproof serve --open
+```
+
+Then open http://localhost:8000/. It has three pages:
+
+- **Overview**: what the tool checks and the eight rules.
+- **Live simulation**: press Start and watch a real headless browser use Bazaarly, a
+  fictional shop. Each step is narrated as it happens ("User refuses marketing",
+  "User withdraws consent") next to a live view of the phone screen with tap marks. Every
+  request the app sends flies across a network map to the SDK that receives it, coloured by
+  whether it breaks consent. The score gauge and the findings update the moment a rule is
+  broken. Choose the buggy or the fixed build, and a relaxed, normal or fast pace. When the
+  run ends you get the full report, and after running both builds a before-and-after view.
+- **Analyze your app**: drop in a capture (`.jsonl`), your consent notice and an optional
+  test identity, or use the sample files. The capture is replayed on the same live stage,
+  then the findings appear with evidence, the DPDP section and the fix.
+
+The website needs the Python server (it runs Chromium for the simulation), so it is not a
+static site. Use `--host 0.0.0.0 --port 8080` to show it on a local network.
+
 ## Quick start
 
 Requires Python 3.10+.
@@ -94,6 +119,7 @@ consentproof check out/session.jsonl --notice notice.yaml --fail-on high -o out
 | `consentproof check SESSION -n NOTICE --fail-on high` | Same as analyze, exit code 1 on findings, for CI |
 | `consentproof mark SESSION consent --grant a --deny b` | Adds a consent, `withdraw` or `note` marker to a live session |
 | `consentproof sdks` | Lists the 24 built-in SDK signatures |
+| `consentproof serve [--open] [--port 8000]` | Starts the website with the live simulation and the analyzer |
 | `consentproof demo -o DIR` | Runs the Bazaarly demo, buggy and fixed builds |
 
 Useful flags: `--child-user` treats the tester as a child (DPDP section 9);
@@ -134,6 +160,8 @@ consentproof/
   notice.py               consent notice parser and validation
   analyze.py              consent timeline and rules engine
   report/                 HTML, JSON and Markdown reports
+  web/server.py           website server, live simulations streamed over SSE
+  web/static/             website: pages, live stage, network map, results
 demo/                     Bazaarly app, notice, identity and scenario
 docs/                     Android setup, rules, capture format, pitch script
 tests/                    unit tests and an end-to-end browser test

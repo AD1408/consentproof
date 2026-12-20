@@ -230,32 +230,97 @@ def _score(findings: list[Finding]) -> tuple[int, str]:
     return score, grade
 
 
-def analyze(session: Session, notice: Notice, identity: dict[str, Any] | None = None,
-            child_user: bool | None = None, max_evidence: int = 4) -> Report:
-    db = SdkDatabase.builtin(notice.custom_recipients)
-    identity = identity if identity is not None else session.meta.get("identity")
-    needles = build_needles(identity)
-    child = bool(session.meta.get("child_user")) if child_user is None else child_user
-    consent_purposes = [p.id for p in notice.purposes if p.legal_basis == "consent"]
-    declared = notice.declared_recipients()
+_RULE_SENTENCE = {
+    "CP-001": "before the user made any consent choice",
+    "CP-002": "even though the user refused that purpose",
+    "CP-003": "but the consent notice never names this recipient",
+    "CP-004": "but the notice does not declare this data for this recipient",
+    "CP-005": "after the user withdrew consent",
+    "CP-006": "and nobody declared this recipient",
+    "CP-007": "while the user is a child",
+    "CP-008": "without consent, although no personal data was seen",
+}
 
-    state = ConsentState(consent_purposes)  # legitimate-use purposes never need consent
-    events: list[tuple[float, int, Any]] = [(m.ts, 0, m) for m in session.markers]
-    events += [(r.ts, 1, r) for r in session.requests]
-    events.sort(key=lambda e: (e[0], e[1]))
 
-    grouped: "OrderedDict[tuple[str, str, str], Finding]" = OrderedDict()
-    verdicts: list[RequestVerdict] = []
-    phases: list[Phase] = []
-    cur_label, cur_kind = state.label(consent_purposes)
-    phase_start = session.started
+def explain(v: "RequestVerdict") -> str:
+    """One plain sentence describing what a request did and why it matters."""
+    if v.party == "first_party":
+        return "The app talked to its own servers. First-party traffic is outside this check."
+    data = ", ".join(d["label"].lower() for d in v.data)
+    if v.status == "violation":
+        reasons = [r for r in v.rules if r != "CP-008"]
+        why = _RULE_SENTENCE.get(reasons[0], "") if reasons else ""
+        return f"{v.recipient_name} received {data or 'a request'} {why}.".replace("  ", " ")
+    if v.status == "allowed":
+        return f"{v.recipient_name} received {data}, which the user's consent or the notice allows."
+    if "CP-008" in v.rules:
+        return f"{v.recipient_name} was contacted without consent. No personal data was seen in the request."
+    return f"{v.recipient_name} was contacted. No personal data was seen in the request."
 
-    def add_finding(rule: str, sdk_id: str, sdk: Sdk | None, host: str, cat: str,
-                    req: Request, hit: Hit | None, severity: str | None = None) -> str:
+
+class LiveAnalyzer:
+    """Judges a session event by event, so results can be streamed while it runs.
+
+    Feed markers and requests in time order with `marker()` and `request()`, then
+    call `report()`. `analyze()` does exactly this for a finished session.
+    """
+
+    def __init__(self, notice: Notice, identity: dict[str, Any] | None = None, child_user: bool = False,
+                 started: float | None = None, session_id: str = "live", source: str = "live",
+                 max_evidence: int = 4):
+        self.notice = notice
+        self.db = SdkDatabase.builtin(notice.custom_recipients)
+        self.needles = build_needles(identity)
+        self.child = child_user
+        self.consent_purposes = [p.id for p in notice.purposes if p.legal_basis == "consent"]
+        self.declared = notice.declared_recipients()
+        self.state = ConsentState(self.consent_purposes)  # legitimate-use purposes never need consent
+        self.grouped: "OrderedDict[tuple[str, str], Finding]" = OrderedDict()
+        self.verdicts: list[RequestVerdict] = []
+        self.phases: list[Phase] = []
+        self.markers: list[Marker] = []
+        self.max_evidence = max_evidence
+        self.session_id, self.source = session_id, source
+        self.started = started
+        self.last_ts = started or 0.0
+        self._cur_label, self._cur_kind = self.state.label(self.consent_purposes)
+        self._phase_start = started
+        self._next_index = 0
+
+    # -- state --------------------------------------------------------------
+
+    def consent_state(self) -> dict[str, str]:
+        return self.state.snapshot()
+
+    def phase_label(self) -> tuple[str, str]:
+        return self._cur_label, self._cur_kind
+
+    def score(self) -> tuple[int, str]:
+        return _score(list(self.grouped.values()))
+
+    def _touch(self, ts: float) -> None:
+        if self.started is None:
+            self.started = ts
+            self._phase_start = ts
+        self.last_ts = max(self.last_ts, ts)
+
+    # -- events -------------------------------------------------------------
+
+    def marker(self, m: Marker) -> None:
+        self._touch(m.ts)
+        self.markers.append(m)
+        self.state.apply(m)
+        label, kind = self.state.label(self.consent_purposes)
+        if label != self._cur_label:
+            self.phases.append(Phase(self._phase_start, m.ts, self._cur_label, self._cur_kind))
+            self._phase_start, self._cur_label, self._cur_kind = m.ts, label, kind
+
+    def _add_finding(self, rule: str, sdk_id: str, sdk: Sdk | None, host: str, cat: str,
+                     req: Request, hit: Hit | None, severity: str | None = None) -> tuple[str, Finding]:
         meta = RULES[rule]
         sev = severity or meta["severity"]
         key = (rule, sdk_id)
-        f = grouped.get(key)
+        f = self.grouped.get(key)
         if f is None:
             f = Finding(
                 rule=rule, title=meta["title"], severity=sev, recipient_id=sdk_id,
@@ -264,79 +329,79 @@ def analyze(session: Session, notice: Notice, identity: dict[str, Any] | None = 
                 count=0, first_ts=req.ts, last_ts=req.ts, dpdp=meta["dpdp"], fix=meta["fix"],
                 sdk_tip=SDK_TIPS.get(sdk_id, ""),
             )
-            grouped[key] = f
+            self.grouped[key] = f
         elif SEVERITY_ORDER[sev] > SEVERITY_ORDER[f.severity]:
             f.severity = sev
         new_cat = cat not in f.data_categories
         if new_cat:
             f.data_categories.append(cat)
+            f.data_label = ", ".join(CATEGORIES.get(c, "Network contact only") for c in f.data_categories)
         if req.index not in f.request_indexes:
             f.request_indexes.append(req.index)
             f.count += 1
         f.last_ts = req.ts
-        if new_cat or len(f.evidence) < max_evidence:
+        if new_cat or len(f.evidence) < self.max_evidence:
             f.evidence.append(Evidence(
                 request_index=req.index, ts=req.ts, method=req.method, url=req.url,
-                data=CATEGORIES.get(cat, "Network contact only"), field=hit.field if hit else "", encoding=hit.encoding if hit else "",
-                sample=hit.sample if hit else "", consent_state=state.snapshot(),
+                data=CATEGORIES.get(cat, "Network contact only"), field=hit.field if hit else "",
+                encoding=hit.encoding if hit else "", sample=hit.sample if hit else "",
+                consent_state=self.state.snapshot(),
             ))
-        return sev
+        return sev, f
 
-    for ts, _, item in events:
-        if isinstance(item, Marker):
-            state.apply(item)
-            label, kind = state.label(consent_purposes)
-            if label != cur_label:
-                phases.append(Phase(phase_start, ts, cur_label, cur_kind))
-                phase_start, cur_label, cur_kind = ts, label, kind
-            continue
-
-        req: Request = item
+    def request(self, req: Request) -> tuple[RequestVerdict, list[Finding]]:
+        """Judge one request. Returns its verdict and the findings it created or updated."""
+        self._touch(req.ts)
+        if req.index < self._next_index:
+            req.index = self._next_index
+        self._next_index = req.index + 1
+        notice, state = self.notice, self.state
         host = req.host
         if notice.is_first_party(host):
-            verdicts.append(RequestVerdict(req.index, req.ts, req.method, req.url, host, "first_party",
-                                           "First party", "first_party", [], "first_party", "", []))
-            continue
+            v = RequestVerdict(req.index, req.ts, req.method, req.url, host, "first_party",
+                               "First party", "first_party", [], "first_party", "", [])
+            self.verdicts.append(v)
+            return v, []
 
-        sdk = db.match(host)
+        sdk = self.db.match(host)
         sdk_id = sdk.id if sdk else f"host:{host}"
         party = "sdk" if sdk else "unknown"
-        hits = detect(req, needles)
         data_cats: "OrderedDict[str, Hit]" = OrderedDict()
-        for h in hits:
+        for h in detect(req, self.needles):
             data_cats.setdefault(h.category, h)
 
         rules_hit: list[str] = []
+        touched: "OrderedDict[tuple[str, str], Finding]" = OrderedDict()
         worst = ""
 
-        def note(sev: str, rule: str) -> None:
+        def note(rule: str, cat: str, hit: Hit | None, severity: str | None = None) -> None:
             nonlocal worst
+            sev, f = self._add_finding(rule, sdk_id, sdk, host, cat, req, hit, severity)
+            touched[(f.rule, f.recipient_id)] = f
             rules_hit.append(rule)
             if not worst or SEVERITY_ORDER[sev] > SEVERITY_ORDER[worst]:
                 worst = sev
 
-        if child and data_cats and (
-            (sdk and sdk.category in CHILD_SENSITIVE_CATEGORIES)
-            or (TRACKING_DATA & set(data_cats))
+        if self.child and data_cats and (
+            (sdk and sdk.category in CHILD_SENSITIVE_CATEGORIES) or (TRACKING_DATA & set(data_cats))
         ):
             for cat, h in data_cats.items():
-                note(add_finding("CP-007", sdk_id, sdk, host, cat, req, h), "CP-007")
+                note("CP-007", cat, h)
 
-        if not sdk and sdk_id not in declared:
+        if not sdk and sdk_id not in self.declared:
             for cat, h in data_cats.items():
-                note(add_finding("CP-006", sdk_id, sdk, host, cat, req, h), "CP-006")
-        elif sdk_id not in declared:
+                note("CP-006", cat, h)
+        elif sdk_id not in self.declared:
             for cat, h in data_cats.items():
-                sev = "critical" if cat in DIRECT_IDENTIFIERS else "high"
-                note(add_finding("CP-003", sdk_id, sdk, host, cat, req, h, sev), "CP-003")
+                note("CP-003", cat, h, "critical" if cat in DIRECT_IDENTIFIERS else "high")
             if not data_cats:
-                note(add_finding("CP-003", sdk_id, sdk, host, "_contact", req, None, "medium"), "CP-003")
+                note("CP-003", "_contact", None, "medium")
         else:
             purposes = notice.purposes_for(sdk_id)
             for cat, h in data_cats.items():
                 cand = [p for p in purposes if cat in p.data]
                 if not cand:
-                    note(add_finding("CP-004", sdk_id, sdk, host, cat, req, h), "CP-004")
+                    note("CP-004", cat, h)
                     continue
                 if any(p.legal_basis == "legitimate_use" for p in cand):
                     continue
@@ -351,17 +416,16 @@ def analyze(session: Session, notice: Notice, identity: dict[str, Any] | None = 
                 if in_grace:
                     continue
                 if "withdrawn" in st:
-                    rule = "CP-005"
+                    note("CP-005", cat, h)
                 elif "denied" in st:
-                    rule = "CP-002"
+                    note("CP-002", cat, h)
                 else:
-                    rule = "CP-001"
-                note(add_finding(rule, sdk_id, sdk, host, cat, req, h), rule)
+                    note("CP-001", cat, h)
             if not data_cats:
                 consent_ps = [p for p in purposes if p.legal_basis == "consent"]
                 if consent_ps and not any(state.state.get(p.id) == "granted" for p in consent_ps) \
                         and not any(p.legal_basis == "legitimate_use" for p in purposes):
-                    note(add_finding("CP-008", sdk_id, sdk, host, "_contact", req, None), "CP-008")
+                    note("CP-008", "_contact", None)
 
         if any(r != "CP-008" for r in rules_hit):
             status = "violation"
@@ -369,57 +433,80 @@ def analyze(session: Session, notice: Notice, identity: dict[str, Any] | None = 
             status = "allowed"
         else:
             status = "no_data"
-        verdicts.append(RequestVerdict(
+        v = RequestVerdict(
             index=req.index, ts=req.ts, method=req.method, url=req.url, host=host,
             recipient_id=sdk_id, recipient_name=sdk.name if sdk else host, party=party,
             data=[{"category": c, "label": CATEGORIES[c], "field": h.field, "encoding": h.encoding,
                    "sample": h.sample} for c, h in data_cats.items()],
             status=status, worst=worst, rules=sorted(set(rules_hit)),
-        ))
+        )
+        self.verdicts.append(v)
+        return v, list(touched.values())
 
-    phases.append(Phase(phase_start, max(session.ended, phase_start), cur_label, cur_kind))
-    findings = sorted(grouped.values(), key=lambda f: (-SEVERITY_ORDER[f.severity], f.first_ts))
-    for f in findings:
-        labels = [CATEGORIES.get(c, "Network contact only") for c in f.data_categories]
-        f.data_label = ", ".join(labels)
-    score, grade = _score(findings)
-    counts = {s: sum(1 for f in findings if f.severity == s) for s in ("critical", "high", "medium", "low")}
+    # -- result -------------------------------------------------------------
 
-    # Coverage matrix: what each recipient actually received vs what the notice declares.
-    observed: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
-    for v in verdicts:
-        if v.party == "first_party":
-            continue
-        row = observed.setdefault(v.recipient_id, {
-            "recipient_id": v.recipient_id, "recipient_name": v.recipient_name,
-            "declared": v.recipient_id in declared, "requests": 0, "observed": set(),
-        })
-        row["requests"] += 1
-        row["observed"].update(d["category"] for d in v.data)
-    for rid in declared:
-        if rid not in observed:
-            sdk = db.by_id.get(rid)
-            observed[rid] = {"recipient_id": rid, "recipient_name": sdk.name if sdk else rid,
-                             "declared": True, "requests": 0, "observed": set()}
-    coverage = []
-    for rid, row in observed.items():
-        allowed = sorted({c for p in notice.purposes_for(rid) for c in p.data})
-        obs = sorted(row["observed"])
-        coverage.append({
-            "recipient_id": rid, "recipient_name": row["recipient_name"], "declared": row["declared"],
-            "requests": row["requests"], "observed": obs, "declared_data": allowed,
-            "undeclared_data": [c for c in obs if c not in allowed],
-            "purposes": [p.id for p in notice.purposes_for(rid)],
-        })
+    def report(self, ended: float | None = None, app: str | None = None) -> Report:
+        notice = self.notice
+        started = self.started if self.started is not None else 0.0
+        end = max(ended or 0.0, self.last_ts, started)
+        phases = self.phases + [Phase(self._phase_start if self._phase_start is not None else started,
+                                      end, self._cur_label, self._cur_kind)]
+        findings = sorted(self.grouped.values(), key=lambda f: (-SEVERITY_ORDER[f.severity], f.first_ts))
+        score, grade = _score(findings)
+        counts = {s: sum(1 for f in findings if f.severity == s) for s in ("critical", "high", "medium", "low")}
 
-    return Report(
-        app=notice.app, fiduciary=notice.fiduciary, session_id=session.id, source=session.source,
-        started=session.started, ended=session.ended, child_user=child, findings=findings,
-        requests=verdicts,
-        markers=[{"ts": m.ts, "event": m.event, "purposes": m.purposes, "label": m.label}
-                 for m in session.markers],
-        phases=phases, coverage=coverage, score=score, grade=grade, counts=counts,
-        notice_warnings=notice.warnings,
-        purposes=[{"id": p.id, "title": p.title, "legal_basis": p.legal_basis, "data": p.data,
-                   "recipients": p.recipients} for p in notice.purposes],
-    )
+        # Coverage: what each recipient actually received vs what the notice declares.
+        observed: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+        for v in self.verdicts:
+            if v.party == "first_party":
+                continue
+            row = observed.setdefault(v.recipient_id, {
+                "recipient_name": v.recipient_name, "declared": v.recipient_id in self.declared,
+                "requests": 0, "observed": set(),
+            })
+            row["requests"] += 1
+            row["observed"].update(d["category"] for d in v.data)
+        for rid in sorted(self.declared):
+            if rid not in observed:
+                sdk = self.db.by_id.get(rid)
+                observed[rid] = {"recipient_name": sdk.name if sdk else rid, "declared": True,
+                                 "requests": 0, "observed": set()}
+        coverage = []
+        for rid, row in observed.items():
+            allowed = sorted({c for p in notice.purposes_for(rid) for c in p.data})
+            obs = sorted(row["observed"])
+            coverage.append({
+                "recipient_id": rid, "recipient_name": row["recipient_name"], "declared": row["declared"],
+                "requests": row["requests"], "observed": obs, "declared_data": allowed,
+                "undeclared_data": [c for c in obs if c not in allowed],
+                "purposes": [p.id for p in notice.purposes_for(rid)],
+            })
+
+        return Report(
+            app=app or notice.app, fiduciary=notice.fiduciary, session_id=self.session_id,
+            source=self.source, started=started, ended=end, child_user=self.child, findings=findings,
+            requests=list(self.verdicts),
+            markers=[{"ts": m.ts, "event": m.event, "purposes": m.purposes, "label": m.label}
+                     for m in self.markers],
+            phases=phases, coverage=coverage, score=score, grade=grade, counts=counts,
+            notice_warnings=notice.warnings,
+            purposes=[{"id": p.id, "title": p.title, "legal_basis": p.legal_basis, "data": p.data,
+                       "recipients": p.recipients} for p in notice.purposes],
+        )
+
+
+def analyze(session: Session, notice: Notice, identity: dict[str, Any] | None = None,
+            child_user: bool | None = None, max_evidence: int = 4) -> Report:
+    identity = identity if identity is not None else session.meta.get("identity")
+    child = bool(session.meta.get("child_user")) if child_user is None else child_user
+    live = LiveAnalyzer(notice, identity=identity, child_user=child, started=session.started,
+                        session_id=session.id, source=session.source, max_evidence=max_evidence)
+    events: list[tuple[float, int, Any]] = [(m.ts, 0, m) for m in session.markers]
+    events += [(r.ts, 1, r) for r in session.requests]
+    events.sort(key=lambda e: (e[0], e[1]))
+    for _, _, item in events:
+        if isinstance(item, Marker):
+            live.marker(item)
+        else:
+            live.request(item)
+    return live.report(ended=session.ended)

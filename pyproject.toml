@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Checks whether an app's real network traffic matches its DPDP consent notice."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6", "Jinja2>=3.1"]
+dependencies = ["PyYAML>=6", "Jinja2>=3.1", "playwright>=1.40"]
 
 [project.optional-dependencies]
 browser = ["playwright>=1.40"]
@@ -22,7 +22,7 @@ consentproof = "consentproof.cli:main"
 include = ["consentproof*"]
 
 [tool.setuptools.package-data]
-consentproof = ["data/*.yaml", "report/*.j2"]
+consentproof = ["data/*.yaml", "report/*.j2", "web/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
